@@ -1,0 +1,11 @@
+services:
+  assistant:
+    build: .
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Falta el token de BotFather}
+      TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:?Falten els identificadors numèrics}
+      NADAL_ADMIN_TOKEN: ${NADAL_ADMIN_TOKEN:?Falta la clau del backend}
+      NADAL_API_URL: ${NADAL_API_URL:-https://innwater.eurecatprojects.com/water-governance}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Falta la clau del model}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}

@@ -1,0 +1,133 @@
+import json
+import logging
+import os
+import time
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from agent import Session, confirm, coordinates, react
+
+HELP = """Puc gestionar botigues de la campanya activa i revisar refranys.
+Prova «Quines botigues hi ha?», «Afegeix Forn Nou», «Canvia l’adreça del Forn Nou a Carrer Major, 7» o «Quins refranys estan pendents?».
+Comparteix una ubicació i indica a quina botiga correspon. Les coordenades desades seran públiques.
+Confirma els canvis amb el botó. /cancel per esborrar la conversa."""
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+client = build_opener(NoRedirect())
+
+
+def request(url, body=None, token=None, method="POST"):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = json.dumps(body).encode() if body is not None else None
+    with client.open(Request(url, data, headers, method=method), timeout=40) as response:
+        return json.load(response)
+
+
+def api(method, path, body=None):
+    base = os.environ["NADAL_API_URL"].rstrip("/")
+    return request(base + "/" + path, body, os.environ["NADAL_ADMIN_TOKEN"], method)
+
+
+def model(messages, tools):
+    data = request("https://api.openai.com/v1/chat/completions", {
+        "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+        "messages": messages, "tools": tools, "parallel_tool_calls": False,
+        "store": False,
+    }, os.environ["OPENAI_API_KEY"])
+    return data["choices"][0]["message"]
+
+
+def telegram(action, **params):
+    result = request("https://api.telegram.org/bot" + os.environ["TELEGRAM_BOT_TOKEN"]
+                     + "/" + action, params)
+    if not result["ok"]:
+        raise RuntimeError("Telegram")
+    return result["result"]
+
+
+def handle(update, allowed, sessions):
+    callback = update.get("callback_query", {})
+    message = callback.get("message") or update.get("message", {})
+    chat = message.get("chat", {})
+    user = (callback or message).get("from", {}).get("id")
+    if user not in allowed or chat.get("type") != "private" or chat.get("id") != user:
+        return
+    now = time.monotonic()
+    if user not in sessions or now >= sessions[user].expires:
+        sessions[user] = Session()
+    session = sessions[user]
+    buttons = None
+    try:
+        if callback:
+            telegram("answerCallbackQuery", callback_query_id=callback["id"])
+            action, _, nonce = callback.get("data", "").partition(":")
+            reply = confirm(session, action, nonce, api)
+        else:
+            text = message.get("text", "").strip()
+            location = message.get("location") or message.get("venue", {}).get("location")
+            if text in ("/start", "/help", "/cancel"):
+                sessions.pop(user, None)
+                reply = HELP if text != "/cancel" else "Conversa esborrada."
+            elif text or location:
+                if location:
+                    session.location = coordinates(location["latitude"], location["longitude"])
+                    text = "He compartit una ubicació de Telegram."
+                reply = react(session, text, model, api)
+                session.expires = time.monotonic() + 600
+                if session.proposal:
+                    nonce = session.proposal.nonce
+                    buttons = {"inline_keyboard": [[
+                        {"text": "Confirma", "callback_data": "ok:" + nonce},
+                        {"text": "Cancel·la", "callback_data": "cancel:" + nonce},
+                    ]]}
+            else:
+                reply = HELP
+    except HTTPError as error:
+        logging.warning("HTTP %s", error.code)
+        reply = {
+            409: "Ja hi ha una botiga amb aquest nom.",
+            412: "La botiga ha canviat. Consulta-la de nou.",
+            404: "No s’ha trobat el registre. Actualitza la llista.",
+            422: "Revisa el nom, l’adreça i les coordenades.",
+        }.get(error.code, "Error del servei. Comprova la llista abans de repetir el canvi.")
+    except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError) as error:
+        logging.warning("Error de servei %s", type(error).__name__)
+        reply = "No he pogut completar la petició. Consulta la llista abans de repetir el canvi."
+    for start in range(0, len(reply), 2000):
+        params = {"reply_markup": buttons} if buttons and start == 0 else {}
+        telegram("sendMessage", chat_id=user, text=reply[start:start + 2000], **params)
+
+
+def main():
+    for key in ("NADAL_API_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_ADMIN_IDS",
+                "OPENAI_API_KEY", "NADAL_ADMIN_TOKEN"):
+        if not os.getenv(key, "").strip():
+            raise SystemExit("Falta configurar " + key)
+    if not os.environ["NADAL_API_URL"].startswith("https://"):
+        raise SystemExit("Cal HTTPS per a NADAL_API_URL")
+    allowed = {int(uid) for uid in os.environ["TELEGRAM_ADMIN_IDS"].split(",")}
+    sessions = {}
+    offset = 0
+    while True:
+        try:
+            updates = telegram("getUpdates", offset=offset, timeout=25,
+                               allowed_updates=["message", "callback_query"])
+            for update in updates:
+                offset = update["update_id"] + 1
+                handle(update, allowed, sessions)
+        except Exception as error:
+            # Els errors HTTP poden incloure el token de Telegram a l'URL.
+            logging.warning("Error de connexió %s (%s)", type(error).__name__,
+                            getattr(error, "code", ""))
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()
