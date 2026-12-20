@@ -217,8 +217,11 @@ def main():
                 handle(update, allowed, sessions)
         except Exception as error:
             # Els errors HTTP poden incloure el token de Telegram a l'URL.
-            logging.warning("Error de connexió %s (%s)", type(error).__name__,
-                            getattr(error, "code", ""))
+            status = getattr(error, "status", getattr(error, "code", ""))
+            if isinstance(error, ServiceHTTPError):
+                logging.warning("%s HTTP %s durant el polling", error.service, status)
+            else:
+                logging.warning("Error de connexió %s (%s)", type(error).__name__, status)
             time.sleep(5)
 
 

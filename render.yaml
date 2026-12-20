@@ -1,0 +1,19 @@
+services:
+  - type: worker
+    name: telegram-assistant
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ADMIN_IDS
+        sync: false
+      - key: NADAL_ADMIN_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: NADAL_API_URL
+        value: https://innwater.eurecatprojects.com/water-governance
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
