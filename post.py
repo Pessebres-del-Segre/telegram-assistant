@@ -5,8 +5,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ASSETS = Path(__file__).parent / "assets"
 SIZE = (1080, 1440)
-NAME_CENTER = (353, 1235)
-ANGLE = -5
+NAME_CENTER = (381, 1229)
+ANGLE = 0
 MAX_BYTES = 20_000_000
 
 
@@ -49,7 +49,7 @@ def name_label(name):
         x, y, right, bottom = draw.multiline_textbbox((0, 0), text, **options)
         if right - x <= 550 and bottom - y <= 164:
             draw.multiline_text(((550 - right - x) / 2, (170 - bottom - y) / 2),
-                                text, fill="#191312", **options)
+                                text, fill="#981412", **options)
             return label
     raise ValueError("Escurça el nom de la botiga.")
 

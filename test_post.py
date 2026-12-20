@@ -22,7 +22,7 @@ class TestPost(unittest.TestCase):
         with Image.open(BytesIO(render("Floristeria Violeta", source))) as post:
             self.assertEqual(post.size, SIZE)
             self.assertEqual(post.format, "PNG")
-            self.assertEqual(post.getpixel((0, 0)), (199, 175, 145))
+            self.assertEqual(post.getpixel((0, 0)), (143, 16, 14))
             self.assertEqual(post.getpixel((540, 700)), color)
             self.assertNotEqual(post.getpixel((830, 1020)), color)
 

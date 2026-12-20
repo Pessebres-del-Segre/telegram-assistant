@@ -80,5 +80,5 @@ Per canviar el disseny a Canva, importa els dos PNG a pàgines separades de
   i `ANGLE` a `post.py`.
 
 Reconstrueix la imatge Docker després de canviar les capes. `python make_template.py`
-regenera la plantilla original i sobreescriu els dos PNG. Les fonts Outfit i
+regenera la plantilla vermella i sobreescriu els dos PNG. Les fonts Outfit i
 Shrikhand inclouen les llicències OFL a `assets/`.
