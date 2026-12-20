@@ -53,6 +53,8 @@ class Proposal:
 class Session:
     history: list = field(default_factory=list)
     location: tuple | None = None
+    photo_id: str | None = None
+    post_name: str | None = None
     proposal: Proposal | None = None
     expires: float = 0
 

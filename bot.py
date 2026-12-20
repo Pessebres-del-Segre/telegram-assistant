@@ -1,15 +1,20 @@
 import json
 import logging
 import os
+import re
+import secrets
 import time
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from PIL import Image, UnidentifiedImageError
+from post import render, MAX_BYTES
 from agent import Session, confirm, coordinates, react
 
 HELP = """Puc gestionar botigues de la campanya activa i revisar refranys.
 Prova «Quines botigues hi ha?», «Afegeix Forn Nou», «Canvia l’adreça del Forn Nou a Carrer Major, 7» o «Quins refranys estan pendents?».
 Comparteix una ubicació i indica a quina botiga correspon. Les coordenades desades seran públiques.
+Envia una foto amb el nom de la botiga al peu o escriu /post Forn Nou i envia la foto.
 Confirma els canvis amb el botó. /cancel per esborrar la conversa."""
 
 
@@ -52,6 +57,67 @@ def telegram(action, **params):
     return result["result"]
 
 
+def download_photo(file_id):
+    info = telegram("getFile", file_id=file_id)
+    if info.get("file_size", 0) > MAX_BYTES:
+        raise ValueError("La foto supera els 20 MB.")
+    url = "https://api.telegram.org/file/bot" + os.environ["TELEGRAM_BOT_TOKEN"]
+    with client.open(url + "/" + info["file_path"], timeout=40) as response:
+        return response.read(MAX_BYTES + 1)
+
+
+def send_post(user, png):
+    boundary = secrets.token_hex(24)
+    body = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{user}\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="patrocinador.png"\r\n'
+        'Content-Type: image/png\r\n\r\n'
+    ).encode() + png + f"\r\n--{boundary}--\r\n".encode()
+    url = "https://api.telegram.org/bot" + os.environ["TELEGRAM_BOT_TOKEN"] + "/sendDocument"
+    headers = {"Content-Type": "multipart/form-data; boundary=" + boundary}
+    with client.open(Request(url, body, headers), timeout=60) as response:
+        if not json.load(response)["ok"]:
+            raise RuntimeError("Telegram")
+
+
+def handle_post(user, message, session):
+    photos = message.get("photo", [])
+    document = message.get("document", {})
+    photo = photos[-1] if photos else document
+    caption = (message.get("caption") or message.get("text", "")).strip()
+    command = caption.split()[:1] == ["/post"]
+    if not (photo or command or session.photo_id or session.post_name is not None):
+        return False
+
+    session.proposal = None
+    session.expires = time.monotonic() + 600
+    if document and document.get("mime_type") not in ("image/png", "image/jpeg", "image/webp"):
+        telegram("sendMessage", chat_id=user, text="Envia una foto JPEG, PNG o WebP.")
+        return True
+    if command:
+        session.post_name = ""
+    if photo:
+        session.photo_id = photo["file_id"]
+    if caption:
+        session.post_name = re.sub(
+            r"^(?:/post|(?:genera|crea|fes) (?:un |el )?post (?:per a|per|de))\s*",
+            "", caption, flags=re.IGNORECASE).strip()
+    if not session.photo_id:
+        telegram("sendMessage", chat_id=user, text="Envia la fotografia del patrocinador.")
+    elif not session.post_name or len(session.post_name) > 90:
+        telegram("sendMessage", chat_id=user, text="Quin nom hi posem? Escriu fins a 90 caràcters.")
+    else:
+        try:
+            png = render(session.post_name, download_photo(session.photo_id))
+            send_post(user, png)
+        except (UnidentifiedImageError, Image.DecompressionBombError, ValueError, OSError, RuntimeError):
+            telegram("sendMessage", chat_id=user,
+                     text="No he pogut generar o enviar el post. Prova una foto JPEG o PNG de fins a 20 MB.")
+        finally:
+            session.photo_id = session.post_name = None
+    return True
+
+
 def handle(update, allowed, sessions):
     callback = update.get("callback_query", {})
     message = callback.get("message") or update.get("message", {})
@@ -75,6 +141,8 @@ def handle(update, allowed, sessions):
             if text in ("/start", "/help", "/cancel"):
                 sessions.pop(user, None)
                 reply = HELP if text != "/cancel" else "Conversa esborrada."
+            elif handle_post(user, message, session):
+                return
             elif text or location:
                 if location:
                     session.location = coordinates(location["latitude"], location["longitude"])

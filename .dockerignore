@@ -1,3 +1,7 @@
 *
 !agent.py
 !bot.py
+!post.py
+!assets/
+!assets/**
+!requirements.txt

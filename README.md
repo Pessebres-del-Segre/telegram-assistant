@@ -47,6 +47,38 @@ Comparteix només ubicacions destinades a ser públiques.
 
 ## Desenvolupament
 
-Amb Python 3.12 i la biblioteca estàndard, executa `python -m unittest -v`.
+Amb Python 3.12, executa `python -m pip install -r requirements.txt` i després `python -m unittest -v`.
 Les proves simulen el model i Telegram. Per arrencar el bot localment,
 exporta les variables anteriors, inclosa NADAL_API_URL, i executa `python bot.py`.
+
+## Posts dels patrocinadors
+
+En un xat privat autoritzat, envia una foto amb el nom de l’establiment
+al peu. També pots enviar primer la foto i després el nom, o escriure
+`/post Floristeria Violeta` i adjuntar la foto al missatge següent.
+Pots cancel·lar amb `/cancel`. El bot retorna un document PNG de 1080 × 1440.
+Les fotos es processen en memòria amb Pillow. Aquesta operació és local
+al bot i no requereix cap crida al model.
+
+Admet JPEG, PNG i WebP fins a 20 MB i 32 megapíxels. La foto es retalla
+pel centre per omplir la finestra. Deixa la cara i els elements importants
+a la part central. El nom pot tenir fins a 90 caràcters.
+
+Per generar un post des del terminal sense credencials:
+
+```sh
+python post.py "Floristeria Violeta" foto.jpg patrocinador.png
+```
+
+Per canviar el disseny a Canva, importa els dos PNG a pàgines separades de
+1080 × 1440 i exporta cada pàgina en PNG amb transparència. Conserva els noms.
+
+- `assets/fons.png` té una finestra transparent. El generador ajusta la foto
+  als límits d’aquesta finestra i la posa darrere del fons.
+- `assets/superposicio.png` conté el títol, el caganer i el cartell buit.
+  El nom es dibuixa al final. Si mous el cartell, actualitza `NAME_CENTER`
+  i `ANGLE` a `post.py`.
+
+Reconstrueix la imatge Docker després de canviar les capes. `python make_template.py`
+regenera la plantilla original i sobreescriu els dos PNG. Les fonts Outfit i
+Shrikhand inclouen les llicències OFL a `assets/`.
