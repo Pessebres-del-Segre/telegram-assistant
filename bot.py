@@ -75,12 +75,17 @@ def api(method, path, body=None):
 
 
 def model(messages, tools):
+    model_id = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+    payload = {
+        "model": model_id,
+        "messages": messages, "tools": tools, "parallel_tool_calls": False,
+        "store": False,
+    }
+    if model_id == "gpt-6-luna":
+        payload["reasoning_effort"] = "none"
     try:
-        data = request("https://api.openai.com/v1/chat/completions", {
-            "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-            "messages": messages, "tools": tools, "parallel_tool_calls": False,
-            "store": False,
-        }, os.environ["OPENAI_API_KEY"])
+        data = request("https://api.openai.com/v1/chat/completions", payload,
+                       os.environ["OPENAI_API_KEY"])
     except HTTPError as error:
         raise ServiceHTTPError("OpenAI", error.code) from None
     return data["choices"][0]["message"]

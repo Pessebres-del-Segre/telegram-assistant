@@ -40,6 +40,9 @@ preconfigura `NADAL_API_URL` i `OPENAI_MODEL`. Executa una sola instància: nom�
 un procés pot consumir les actualitzacions de Telegram. Si el log mostra HTTP 409,
 comprova si hi ha un altre polling actiu o un webhook configurat.
 
+Si configures `OPENAI_MODEL=gpt-6-luna`, el bot envia automàticament
+`reasoning_effort=none` perquè el model admeti les crides a eines via Chat Completions.
+
 El bot registra el servei i el codi HTTP dels errors de polling. Si Telegram retorna
 HTTP 409, atura l’altre consumidor o elimina el webhook abans de tornar a iniciar
 aquest servei.
