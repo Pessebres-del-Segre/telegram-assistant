@@ -2,6 +2,7 @@ import json
 import unittest
 from time import monotonic
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import bot
 from agent import Session, confirm, propose, react
@@ -49,13 +50,41 @@ class TestAgent(unittest.TestCase):
         api.assert_called_with("POST", "admin/2026", {"nom": "Nou", "adreca": "", "lat": 41.9, "lon": 0})
 
     @patch("bot.telegram")
-    @patch("bot.model")
+    @patch("bot.model", return_value=call("botigues"))
     def test_private_allowlist(self, model, telegram):
         for kind, uid in [("private", 8), ("group", 7)]:
             bot.handle({"message": {"chat": {"type": kind, "id": uid},
                                     "from": {"id": uid}, "text": "hola"}}, {7}, {})
         model.assert_not_called()
         telegram.assert_not_called()
+
+    @patch("bot.telegram")
+    @patch("bot.api", side_effect=bot.ServiceHTTPError("API", 401))
+    @patch("bot.model", return_value=call("botigues"))
+    def test_api_error_names_token(self, model, api, telegram):
+        message = {"chat": {"type": "private", "id": 7},
+                   "from": {"id": 7}, "text": "Quines botigues hi ha?"}
+        bot.handle({"message": message}, {7}, {})
+        self.assertIn("NADAL_ADMIN_TOKEN", telegram.call_args.kwargs["text"])
+        model.assert_called_once()
+
+    @patch("bot.telegram")
+    @patch("bot.api")
+    @patch("bot.model", side_effect=bot.ServiceHTTPError("OpenAI", 429))
+    def test_openai_quota_error_is_actionable(self, model, api, telegram):
+        message = {"chat": {"type": "private", "id": 7},
+                   "from": {"id": 7}, "text": "Quines botigues hi ha?"}
+        bot.handle({"message": message}, {7}, {})
+        self.assertIn("quota", telegram.call_args.kwargs["text"])
+        api.assert_not_called()
+
+    @patch("bot.request", side_effect=HTTPError("https://api.openai.com", 400, "bad request", {}, None))
+    def test_openai_http_error_does_not_expose_request_url(self, request):
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "secret", "OPENAI_MODEL": "model"}):
+            with self.assertRaises(bot.ServiceHTTPError) as error:
+                bot.model([], [])
+        self.assertEqual((error.exception.service, error.exception.status), ("OpenAI", 400))
+        self.assertNotIn("secret", str(error.exception))
 
     def test_publication(self):
         api = Mock(return_value=[{"id": 9, "text": "Per Nadal..."}])

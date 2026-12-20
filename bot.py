@@ -25,6 +25,12 @@ class NoRedirect(HTTPRedirectHandler):
 
 client = build_opener(NoRedirect())
 
+class ServiceHTTPError(Exception):
+    def __init__(self, service, status):
+        self.service = service
+        self.status = status
+        super().__init__(service, status)
+
 
 def request(url, body=None, token=None, method="POST"):
     headers = {"Content-Type": "application/json"}
@@ -37,21 +43,30 @@ def request(url, body=None, token=None, method="POST"):
 
 def api(method, path, body=None):
     base = os.environ["NADAL_API_URL"].rstrip("/")
-    return request(base + "/" + path, body, os.environ["NADAL_ADMIN_TOKEN"], method)
+    try:
+        return request(base + "/" + path, body, os.environ["NADAL_ADMIN_TOKEN"], method)
+    except HTTPError as error:
+        raise ServiceHTTPError("API", error.code) from None
 
 
 def model(messages, tools):
-    data = request("https://api.openai.com/v1/chat/completions", {
-        "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-        "messages": messages, "tools": tools, "parallel_tool_calls": False,
-        "store": False,
-    }, os.environ["OPENAI_API_KEY"])
+    try:
+        data = request("https://api.openai.com/v1/chat/completions", {
+            "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            "messages": messages, "tools": tools, "parallel_tool_calls": False,
+            "store": False,
+        }, os.environ["OPENAI_API_KEY"])
+    except HTTPError as error:
+        raise ServiceHTTPError("OpenAI", error.code) from None
     return data["choices"][0]["message"]
 
 
 def telegram(action, **params):
-    result = request("https://api.telegram.org/bot" + os.environ["TELEGRAM_BOT_TOKEN"]
-                     + "/" + action, params)
+    try:
+        result = request("https://api.telegram.org/bot" + os.environ["TELEGRAM_BOT_TOKEN"]
+                         + "/" + action, params)
+    except HTTPError as error:
+        raise ServiceHTTPError("Telegram", error.code) from None
     if not result["ok"]:
         raise RuntimeError("Telegram")
     return result["result"]
@@ -157,14 +172,24 @@ def handle(update, allowed, sessions):
                     ]]}
             else:
                 reply = HELP
-    except HTTPError as error:
-        logging.warning("HTTP %s", error.code)
-        reply = {
-            409: "Ja hi ha una botiga amb aquest nom.",
-            412: "La botiga ha canviat. Consulta-la de nou.",
-            404: "No s’ha trobat el registre. Actualitza la llista.",
-            422: "Revisa el nom, l’adreça i les coordenades.",
-        }.get(error.code, "Error del servei. Comprova la llista abans de repetir el canvi.")
+    except ServiceHTTPError as error:
+        logging.warning("%s HTTP %s", error.service, error.status)
+        if error.service == "OpenAI":
+            reply = {
+                400: "OpenAI ha rebutjat la petició. Revisa OPENAI_MODEL i que el model admeti eines.",
+                401: "OpenAI no ha acceptat OPENAI_API_KEY. Revisa la clau a Coolify.",
+                429: "OpenAI ha limitat o esgotat la quota. Revisa la facturació i els límits del projecte.",
+            }.get(error.status, f"OpenAI ha respost amb HTTP {error.status}. Consulta els logs del bot.")
+        elif error.service == "API":
+            reply = {
+                401: "El backend ha rebutjat NADAL_ADMIN_TOKEN. Comprova que coincideixi amb Coolify.",
+                404: "No s’ha trobat la ruta al backend. Comprova que Coolify tingui el desplegament actual.",
+                409: "Ja hi ha una botiga amb aquest nom.",
+                412: "La botiga ha canviat. Consulta-la de nou.",
+                422: "El backend ha rebutjat les dades. Revisa el nom, l’adreça i les coordenades.",
+            }.get(error.status, f"El backend ha respost amb HTTP {error.status}. Comprova els logs d’API.")
+        else:
+            reply = f"Telegram ha respost amb HTTP {error.status}. Comprova el token del bot i els seus logs."
     except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError) as error:
         logging.warning("Error de servei %s", type(error).__name__)
         reply = "No he pogut completar la petició. Consulta la llista abans de repetir el canvi."
