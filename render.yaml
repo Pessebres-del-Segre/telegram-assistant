@@ -1,9 +1,10 @@
 services:
-  - type: worker
+  - type: web
     name: telegram-assistant
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    healthCheckPath: /health
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false

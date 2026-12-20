@@ -4,6 +4,8 @@ import os
 import re
 import secrets
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -24,6 +26,29 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 client = build_opener(NoRedirect())
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        payload = b'{"status":"ok"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def start_health_server(port):
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    server.daemon_threads = True
+    Thread(target=server.serve_forever, name="health-http", daemon=True).start()
+    return server
 
 class ServiceHTTPError(Exception):
     def __init__(self, service, status):
@@ -205,6 +230,9 @@ def main():
             raise SystemExit("Falta configurar " + key)
     if not os.environ["NADAL_API_URL"].startswith("https://"):
         raise SystemExit("Cal HTTPS per a NADAL_API_URL")
+    port = int(os.getenv("PORT", "10000"))
+    start_health_server(port)
+    logging.info("Health check disponible al port %s", port)
     allowed = {int(uid) for uid in os.environ["TELEGRAM_ADMIN_IDS"].split(",")}
     sessions = {}
     offset = 0

@@ -13,4 +13,5 @@ COPY --chmod=0644 agent.py bot.py post.py ./
 RUN mkdir -m 0755 /app/assets
 COPY --chmod=0644 assets/Outfit.ttf assets/Outfit-OFL.txt assets/fons.png assets/superposicio.png assets/
 USER 10001:10001
+EXPOSE 10000
 CMD ["python", "bot.py"]

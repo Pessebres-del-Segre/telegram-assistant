@@ -29,21 +29,20 @@ comprova que el bot no tingui un webhook actiu o un altre procés fent polling.
 
 ## Desplegament a Render
 
-Aquest bot fa long polling i no obre cap port HTTP. A Render crea un **Background Worker**
-des del repositori `Pessebres-del-Segre/telegram-assistant`, amb el Dockerfile del projecte.
-També pots crear-lo des del Blueprint `render.yaml`, que ja declara el servei com a worker.
-No el despleguis com a Web Service, perquè Render n’esperarà un port i acabarà aturant-lo.
-Atura el Web Service antic abans d’engegar el worker. Només un procés pot consumir
-les actualitzacions de Telegram. Si el log mostra HTTP 409, comprova també si hi ha
-un altre polling actiu o un webhook configurat.
+El bot fa long polling de Telegram i, alhora, exposa un endpoint HTTP de salut a
+`/health` al port indicat per Render a `PORT`. Això permet executar-lo com a
+**Web Service**. El Blueprint `render.yaml` ja configura aquest tipus de servei
+i comprova l’endpoint `/health`.
 
 Configura els secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_IDS`,
-`NADAL_ADMIN_TOKEN` i `OPENAI_API_KEY` a l’entorn del worker. El fitxer Render
-preconfigura `NADAL_API_URL` i `OPENAI_MODEL`. Desplega una sola instància.
+`NADAL_ADMIN_TOKEN` i `OPENAI_API_KEY` a l’entorn del servei. El fitxer Render
+preconfigura `NADAL_API_URL` i `OPENAI_MODEL`. Executa una sola instància: només
+un procés pot consumir les actualitzacions de Telegram. Si el log mostra HTTP 409,
+comprova si hi ha un altre polling actiu o un webhook configurat.
 
 El bot registra el servei i el codi HTTP dels errors de polling. Si Telegram retorna
-HTTP 409, hi ha un altre consumidor de `getUpdates` o un webhook actiu. Atura
-l’altre bot o elimina el webhook abans de tornar a iniciar aquest worker.
+HTTP 409, atura l’altre consumidor o elimina el webhook abans de tornar a iniciar
+aquest servei.
 
 ## Exemple d’ús
 
